@@ -25,9 +25,13 @@ automatic captions lagao.
 
 ## Presets
 
-Hormozi word-highlight, Big Bold Pop, Karaoke Green, Word by Word Reveal,
-Minimal Clean, News Lower Third (box), Hindi Clean (Devanagari font).
-Hindi speech detect hone par Devanagari font automatic lag jata hai.
+Gallery me Raj Sir ke 12 reference videos se bane 12 styles hain:
+Ref 1 Orange Hook, Ref 2 Neon Business, Ref 3 Hook Quote, Ref 4 Luxury
+Property (teal), Ref 5 Elegant Spanish, Ref 6 Cyan Glow, Ref 7 Soft White,
+Ref 8 Colour Pop, Ref 9 Comment Reply, Ref 10 Elegant Gold,
+Ref 11 Behind Presenter, Ref 12 Luxury Serif. Koi bhi card pick karke
+seedha apne video par apply kar sakte ho.
+Hindi/Gujarati speech detect hone par script font automatic lag jata hai.
 
 ## Chalana (laptop)
 

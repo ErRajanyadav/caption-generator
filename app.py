@@ -89,57 +89,84 @@ FONTS = ("DejaVu Sans", "Noto Sans", "Liberation Sans",
 ANIMATIONS = ("none", "pop", "fade", "slide", "karaoke", "reveal")
 
 STYLE_PRESETS = {
-    "hormozi": {
-        "name": "Hormozi (word highlight)", "font": "DejaVu Sans",
-        "size_pct": 5.2, "color": "#FFFFFF", "highlight": "#FFD400",
-        "outline_color": "#000000", "outline_scale": 1.4, "box": False,
-        "y_pct": 78, "bold": True, "uppercase": True,
+    # 12 presets matched to Raj Sir's 12 reference videos (16 Dec 2026),
+    # analysed frame by frame: colour, position, size, case, animation.
+    "ref1_orange_hook": {
+        "name": "Ref 1: Orange Hook (bold white, orange accent)", "font": "DejaVu Sans",
+        "size_pct": 5.6, "color": "#FFFFFF", "highlight": "#FF6A00",
+        "outline_color": "#000000", "outline_scale": 1.1, "box": False,
+        "y_pct": 52, "bold": True, "uppercase": False,
         "animation": "karaoke", "words_per_caption": 3},
-    "beast": {
-        "name": "Big Bold Pop", "font": "DejaVu Sans",
-        "size_pct": 6.2, "color": "#FFFFFF", "highlight": "#00E5FF",
-        "outline_color": "#000000", "outline_scale": 1.6, "box": False,
-        "y_pct": 74, "bold": True, "uppercase": True,
+    "ref2_neon_business": {
+        "name": "Ref 2: Neon Business (white/red glow, CAPS)", "font": "DejaVu Sans",
+        "size_pct": 5.0, "color": "#FFFFFF", "highlight": "#FF2A2A",
+        "outline_color": "#000000", "outline_scale": 1.5, "box": False,
+        "y_pct": 62, "bold": True, "uppercase": True,
         "animation": "pop", "words_per_caption": 3},
-    "karaoke": {
-        "name": "Karaoke Green", "font": "Noto Sans",
-        "size_pct": 4.8, "color": "#FFFFFF", "highlight": "#2EE66B",
-        "outline_color": "#000000", "outline_scale": 1.2, "box": False,
-        "y_pct": 82, "bold": True, "uppercase": False,
-        "animation": "karaoke", "words_per_caption": 4},
-    "reveal": {
-        "name": "Word by Word Reveal", "font": "Noto Sans",
+    "ref3_hook_red": {
+        "name": "Ref 3: Hook Quote (white sentence, red accent)", "font": "Noto Sans",
+        "size_pct": 4.2, "color": "#FFFFFF", "highlight": "#FF3B30",
+        "outline_color": "#000000", "outline_scale": 1.0, "box": False,
+        "y_pct": 58, "bold": True, "uppercase": False,
+        "animation": "reveal", "words_per_caption": 6},
+    "ref4_luxury_teal": {
+        "name": "Ref 4: Luxury Property (big keyword, teal)", "font": "Noto Sans",
+        "size_pct": 6.0, "color": "#FFFFFF", "highlight": "#14B8A6",
+        "outline_color": "#063B3B", "outline_scale": 0.9, "box": False,
+        "y_pct": 38, "bold": True, "uppercase": False,
+        "animation": "fade", "words_per_caption": 3},
+    "ref5_elegant_barrios": {
+        "name": "Ref 5: Elegant Spanish (bold white, yellow accent)", "font": "DejaVu Sans",
         "size_pct": 5.0, "color": "#FFFFFF", "highlight": "#FFD400",
-        "outline_color": "#000000", "outline_scale": 1.3, "box": False,
-        "y_pct": 80, "bold": True, "uppercase": True,
-        "animation": "reveal", "words_per_caption": 4},
-    "minimal": {
-        "name": "Minimal Clean", "font": "Noto Sans",
-        "size_pct": 3.6, "color": "#FFFFFF", "highlight": "#FFFFFF",
-        "outline_color": "#000000", "outline_scale": 0.8, "box": False,
-        "y_pct": 88, "bold": False, "uppercase": False,
-        "animation": "fade", "words_per_caption": 7},
-    "news": {
-        "name": "News Lower Third (box)", "font": "Liberation Sans",
-        "size_pct": 3.8, "color": "#FFFFFF", "highlight": "#FFD400",
-        "outline_color": "#000000", "outline_scale": 0.6, "box": True,
-        "y_pct": 92, "bold": True, "uppercase": False,
-        "animation": "none", "words_per_caption": 8},
-    "hindi": {
-        "name": "Hindi Clean", "font": "Noto Sans Devanagari",
-        "size_pct": 4.8, "color": "#FFFFFF", "highlight": "#FFD400",
-        "outline_color": "#000000", "outline_scale": 1.3, "box": False,
-        "y_pct": 80, "bold": True, "uppercase": False,
+        "outline_color": "#000000", "outline_scale": 1.0, "box": False,
+        "y_pct": 30, "bold": True, "uppercase": False,
         "animation": "pop", "words_per_caption": 4},
-    "gujarati": {
-        "name": "Gujarati Clean", "font": "Noto Sans Gujarati",
-        "size_pct": 4.8, "color": "#FFFFFF", "highlight": "#2EE66B",
+    "ref6_cyan_glow": {
+        "name": "Ref 6: Cyan Glow (huge cyan keyword, CAPS)", "font": "DejaVu Sans",
+        "size_pct": 6.2, "color": "#00E5FF", "highlight": "#FFFFFF",
+        "outline_color": "#004D57", "outline_scale": 1.4, "box": False,
+        "y_pct": 32, "bold": True, "uppercase": True,
+        "animation": "pop", "words_per_caption": 3},
+    "ref7_soft_white": {
+        "name": "Ref 7: Soft White (small lowercase, pale yellow)", "font": "Noto Sans",
+        "size_pct": 3.4, "color": "#FFFFFF", "highlight": "#FFF3B0",
+        "outline_color": "#000000", "outline_scale": 0.7, "box": False,
+        "y_pct": 55, "bold": False, "uppercase": False,
+        "animation": "fade", "words_per_caption": 2},
+    "ref8_colour_pop": {
+        "name": "Ref 8: Colour Pop (green/purple/yellow, CAPS)", "font": "DejaVu Sans",
+        "size_pct": 6.0, "color": "#FFFFFF", "highlight": "#2EE66B",
         "outline_color": "#000000", "outline_scale": 1.3, "box": False,
-        "y_pct": 80, "bold": True, "uppercase": False,
-        "animation": "karaoke", "words_per_caption": 4},
+        "y_pct": 68, "bold": True, "uppercase": True,
+        "animation": "pop", "words_per_caption": 3},
+    "ref9_comment_reply": {
+        "name": "Ref 9: Comment Reply (clean white lowercase)", "font": "Noto Sans",
+        "size_pct": 4.0, "color": "#FFFFFF", "highlight": "#FFFFFF",
+        "outline_color": "#000000", "outline_scale": 0.8, "box": False,
+        "y_pct": 52, "bold": False, "uppercase": False,
+        "animation": "fade", "words_per_caption": 4},
+    "ref10_elegant_gold": {
+        "name": "Ref 10: Elegant Gold (thin white, gold accent)", "font": "Noto Sans",
+        "size_pct": 3.8, "color": "#FFFFFF", "highlight": "#D4AF37",
+        "outline_color": "#000000", "outline_scale": 0.6, "box": False,
+        "y_pct": 48, "bold": False, "uppercase": False,
+        "animation": "fade", "words_per_caption": 3},
+    "ref11_behind_presenter": {
+        "name": "Ref 11: Behind Presenter (huge white, orange)", "font": "DejaVu Sans",
+        "size_pct": 5.4, "color": "#FFFFFF", "highlight": "#FF8A00",
+        "outline_color": "#000000", "outline_scale": 1.0, "box": False,
+        "y_pct": 58, "bold": True, "uppercase": False,
+        "animation": "reveal", "words_per_caption": 3},
+    "ref12_luxury_serif": {
+        "name": "Ref 12: Luxury Serif (thin white, yellow hook)", "font": "Liberation Sans",
+        "size_pct": 3.6, "color": "#FFFFFF", "highlight": "#FFD400",
+        "outline_color": "#000000", "outline_scale": 0.6, "box": False,
+        "y_pct": 62, "bold": False, "uppercase": False,
+        "animation": "fade", "words_per_caption": 6},
 }
 
 app = Flask(__name__)
+app.json.sort_keys = False  # keep Ref 1..12 gallery order
 app.config["MAX_CONTENT_LENGTH"] = None
 
 jobs, jobs_lock, queue = {}, threading.Lock(), []
@@ -217,7 +244,7 @@ def hex_to_ass(hexcolor, alpha=0):
 
 def clean_style(raw):
     """Merge user/learned style over the hormozi preset, clamped + safe."""
-    style = dict(STYLE_PRESETS["hormozi"])
+    style = dict(STYLE_PRESETS["ref1_orange_hook"])
     if isinstance(raw, dict):
         for k in style:
             if k in raw and raw[k] is not None:
@@ -387,7 +414,7 @@ def analyze_sample(path, frames_per):
 def nearest_preset(style):
     def rgb(c):
         return [int(c[i:i+2], 16) for i in (1, 3, 5)]
-    best, best_score = "hormozi", 1e18
+    best, best_score = "ref1_orange_hook", 1e18
     for key, p in STYLE_PRESETS.items():
         score = abs(p["y_pct"] - style["y_pct"]) * 2
         score += abs(p["size_pct"] - style["size_pct"]) * 6
@@ -825,6 +852,7 @@ def preview():
     words = [{"start": 0.0, "end": 2.0, "text": t} for t in text.split()]
     chunks = chunk_words(words, style)[:1] or [
         {"start": 0, "end": 2, "words": words, "text": text}]
+    chunks[0]["start"], chunks[0]["end"] = 0.0, 2.0
     # karaoke/reveal preview: show all words, middle word highlighted
     if style["animation"] in ("karaoke", "reveal"):
         mid = len(chunks[0]["words"]) // 2
@@ -845,8 +873,11 @@ def preview():
         img.save(td / "bg.jpg", quality=88)
         (td / "p.ass").write_text(build_ass(chunks, style, width, height),
                                   encoding="utf-8")
-        run(["ffmpeg", "-y", "-v", "error", "-i", "bg.jpg", "-vf",
-             "ass=p.ass", "-frames:v", "1", "out.jpg"], cwd=str(td))
+        # render at 0.6s so fade/pop/slide animations are fully visible
+        run(["ffmpeg", "-y", "-v", "error", "-loop", "1", "-t", "1",
+             "-i", "bg.jpg", "-vf",
+             "ass=p.ass,trim=start=0.6,setpts=PTS-STARTPTS",
+             "-frames:v", "1", "out.jpg"], cwd=str(td))
         return send_file(td / "out.jpg", mimetype="image/jpeg")
 
 
@@ -1002,7 +1033,7 @@ h3.galhead{margin:4px 0 10px;font-size:16px}
 <p class="hint">Koi bhi reference style card pick karo, wo seedha tumhare video ke liye apply ho jayega. Sample videos diye hain to unke reference cards bhi yahan dikhenge. Neeche colour, size, animation badal bhi sakte ho.</p>
 <div id="applied"></div>
 <div id="sampleGalleryWrap" style="display:none"><h3 class="galhead">Tumhare reference videos</h3><div class="gallery" id="sampleGallery"></div></div>
-<h3 class="galhead">Ready-made reference styles</h3>
+<h3 class="galhead">Raj Sir ke 12 reference styles</h3>
 <div class="gallery" id="gallery"></div>
 <div class="grid">
 <label>Font<select id="f_font"></select></label>
@@ -1043,7 +1074,7 @@ h3.galhead{margin:4px 0 10px;font-size:16px}
 <p class="note">Sach ye hai: sample se style ek estimate hai. App frames dekh kar position, colour, size aur animation ka andaza lagata hai, exact font pehchanna possible nahi hai, isliye sabse milta-julta preset lagta hai aur tum sab kuch badal sakte ho. Caption ki accuracy audio ki safai par hai. Sirf apna ya permission wala content upload karo.</p>
 </main>
 <script>
-let PRESETS={}, style=null, sampleChosen=[], videoChosen=null, selectedKey='hormozi';
+let PRESETS={}, style=null, sampleChosen=[], videoChosen=null, selectedKey='ref1_orange_hook';
 const SAMPLE_TEXT={auto:'Your captions will look like this',en:'Your captions will look like this',
 hi:'आपके कैप्शन ऐसे दिखेंगे',gu:'તમારા કૅપ્શન આવા દેખાશે',mr:'तुमचे कॅप्शन असे दिसतील',
 pa:'ਤੁਹਾਡੇ ਕੈਪਸ਼ਨ ਇੰਝ ਦਿਖਣਗੇ',bn:'আপনার ক্যাপশন এমন দেখাবে',ta:'உங்கள் தலைப்புகள் இப்படி இருக்கும்',
@@ -1054,7 +1085,7 @@ function esc(s){return (s||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>'
 async function init(){const d=await (await fetch('/api/presets')).json();PRESETS=d.presets;
  $('f_font').innerHTML=d.fonts.map(f=>`<option>${f}</option>`).join('');
  $('language').innerHTML=d.languages.map(l=>`<option value="${l.code}">${esc(l.label)}</option>`).join('');
- renderGallery();setStyle(PRESETS.hormozi,'hormozi');refresh();setInterval(refresh,2500)}
+ renderGallery();setStyle(PRESETS.ref1_orange_hook,'ref1_orange_hook');refresh();setInterval(refresh,2500)}
 function capMock(st){const words=(st.uppercase?'YOUR CAPTIONS HERE':'Your captions here').split(' ');
  const mid=Math.floor(words.length/2);
  const html=words.map((w,i)=>i===mid?`<span class="hl" style="color:${st.highlight}">${w}</span>`:`<span style="color:${st.color}">${w}</span>`).join(' ');
