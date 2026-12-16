@@ -163,10 +163,19 @@ STYLE_PRESETS = {
         "outline_color": "#000000", "outline_scale": 0.6, "box": False,
         "y_pct": 62, "bold": False, "uppercase": False,
         "animation": "fade", "words_per_caption": 6},
+    # Ref 13 added 16 Dec 2026 from Raj Sir's Pinterest reference video:
+    # bold white text, big orange-gold highlighted keyword, centre-lower,
+    # karaoke word-by-word highlight.
+    "ref13_pinterest_gold": {
+        "name": "Ref 13: Pinterest Gold (bold white, orange-gold keyword)", "font": "DejaVu Sans",
+        "size_pct": 6.0, "color": "#FFFFFF", "highlight": "#FF9E00",
+        "outline_color": "#000000", "outline_scale": 1.2, "box": False,
+        "y_pct": 65, "bold": True, "uppercase": False,
+        "animation": "karaoke", "words_per_caption": 3},
 }
 
 app = Flask(__name__)
-app.json.sort_keys = False  # keep Ref 1..12 gallery order
+app.json.sort_keys = False  # keep Ref 1..13 gallery order
 app.config["MAX_CONTENT_LENGTH"] = None
 
 jobs, jobs_lock, queue = {}, threading.Lock(), []
@@ -175,27 +184,325 @@ _model_cache, _model_lock = {}, threading.Lock()
 
 
 # ---------------------------------------------------------------- utilities
+FFMPEG_MISSING = (
+    "ffmpeg/ffprobe nahi mila, isliye video read nahi ho raha. "
+    "Windows par Command Prompt me ye chalao: "
+    "winget install Gyan.FFmpeg  phir run.bat band karke dobara chalao. "
+    "Mac: brew install ffmpeg. Linux: sudo apt install ffmpeg.")
+
+
+def find_tool(name):
+    """Locate ffmpeg/ffprobe even when PATH is stale (common on Windows
+    right after installing ffmpeg, and the usual cause of MOV files
+    showing 'Could not read this video file' on localhost)."""
+    env = os.environ.get(f"{name.upper()}_BINARY") or \
+        os.environ.get(f"{name.upper()}_PATH")
+    if env and Path(env).exists():
+        return env
+    found = shutil.which(name) or shutil.which(name + ".exe")
+    if found:
+        return found
+    exe = name + (".exe" if os.name == "nt" else "")
+    candidates = [BASE / exe, BASE / "bin" / exe, BASE / "ffmpeg" / "bin" / exe]
+    if os.name == "nt":
+        local = os.environ.get("LOCALAPPDATA", "")
+        home = os.environ.get("USERPROFILE", "")
+        candidates += [
+            Path(r"C:\ffmpeg\bin") / exe,
+            Path(r"C:\Program Files\ffmpeg\bin") / exe,
+            Path(r"C:\ProgramData\chocolatey\bin") / exe,
+            Path(local) / "Microsoft" / "WinGet" / "Links" / exe,
+            Path(home) / "scoop" / "shims" / exe,
+        ]
+        # winget installs the real binary under Packages\Gyan.FFmpeg_*\...\bin
+        pkgs = Path(local) / "Microsoft" / "WinGet" / "Packages"
+        if pkgs.exists():
+            candidates += sorted(pkgs.glob(f"Gyan.FFmpeg*/**/bin/{exe}"))
+    for c in candidates:
+        try:
+            if c and Path(c).exists():
+                return str(c)
+        except Exception:
+            continue
+    return None
+
+
+def _tool_cmd(cmd):
+    cmd = [str(c) for c in cmd]
+    if cmd and Path(cmd[0]).name.lower() in ("ffmpeg", "ffmpeg.exe",
+                                             "ffprobe", "ffprobe.exe"):
+        name = Path(cmd[0]).name.lower().replace(".exe", "")
+        resolved = find_tool(name)
+        if not resolved:
+            raise RuntimeError(FFMPEG_MISSING)
+        cmd[0] = resolved
+    return cmd
+
+
 def run(cmd, timeout=None, cwd=None):
-    r = subprocess.run(cmd, capture_output=True, text=True,
-                       timeout=timeout, cwd=cwd)
+    cmd = _tool_cmd(cmd)
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True,
+                           timeout=timeout, cwd=cwd)
+    except FileNotFoundError:
+        raise RuntimeError(FFMPEG_MISSING)
     if r.returncode != 0:
         raise RuntimeError((r.stderr or r.stdout or "ffmpeg failed")[-600:])
     return r
 
 
-def ffprobe(path):
+_probe_cache = {}
+
+
+def _probe_key(path):
     try:
-        out = subprocess.run(
-            ["ffprobe", "-v", "error", "-select_streams", "v:0",
-             "-show_entries", "stream=width,height", "-show_entries",
-             "format=duration", "-of", "json", str(path)],
-            capture_output=True, text=True, timeout=120)
-        d = json.loads(out.stdout)
-        s = (d.get("streams") or [{}])[0]
-        return (int(s.get("width") or 0), int(s.get("height") or 0),
-                float(d.get("format", {}).get("duration") or 0))
+        st = Path(path).stat()
+        return (str(path), st.st_size, int(st.st_mtime))
     except Exception:
-        return 0, 0, 0.0
+        return (str(path), 0, 0)
+
+
+def _rotation_of(stream):
+    rot = 0
+    for side in stream.get("side_data_list") or []:
+        if isinstance(side, dict) and side.get("rotation") is not None:
+            try:
+                rot = int(float(side["rotation"]))
+            except Exception:
+                pass
+    tags = stream.get("tags") or {}
+    if not rot and tags.get("rotate"):
+        try:
+            rot = int(float(tags["rotate"]))
+        except Exception:
+            pass
+    return rot % 360
+
+
+def _duration_of(stream, fmt):
+    for src in (fmt, stream, (stream or {}).get("tags") or {},
+                (fmt or {}).get("tags") or {}):
+        try:
+            dur = float((src or {}).get("duration") or 0)
+            if dur > 0:
+                return dur
+        except Exception:
+            continue
+    # MOV/HEVC sometimes only carries frame count + rate
+    try:
+        nb = float(stream.get("nb_frames") or 0)
+        rate = str(stream.get("avg_frame_rate") or
+                   stream.get("r_frame_rate") or "")
+        num, _, den = rate.partition("/")
+        fps = float(num) / float(den or 1)
+        if nb > 0 and fps > 0:
+            return nb / fps
+    except Exception:
+        pass
+    return 0.0
+
+
+def _best_video_stream(streams):
+    videos = [s for s in streams if s.get("codec_type") == "video"
+              and not (s.get("disposition") or {}).get("attached_pic")]
+    if not videos:  # attached-pic only fallback, better than nothing
+        videos = [s for s in streams if s.get("codec_type") == "video"]
+    if not videos:
+        return None
+    return max(videos, key=lambda s: (int(s.get("width") or
+                                           s.get("coded_width") or 0) *
+                                      int(s.get("height") or
+                                          s.get("coded_height") or 0)))
+
+
+def _probe_from_json(path, tool):
+    out = subprocess.run(
+        [tool, "-v", "error", "-analyzeduration", "100M",
+         "-probesize", "100M", "-show_streams", "-show_format",
+         "-of", "json", str(path)],
+        capture_output=True, text=True, timeout=180)
+    if out.returncode != 0 or not out.stdout.strip():
+        raise RuntimeError((out.stderr or "ffprobe failed").strip()[-300:])
+    d = json.loads(out.stdout)
+    streams = d.get("streams") or []
+    fmt = d.get("format") or {}
+    video = _best_video_stream(streams)
+    audio = next((s for s in streams if s.get("codec_type") == "audio"),
+                 None)
+    if not video:
+        return {"width": 0, "height": 0, "duration": _duration_of({}, fmt),
+                "codec": None, "rotation": 0, "video_index": None,
+                "audio_index": audio.get("index") if audio else None,
+                "has_audio": bool(audio), "source": "ffprobe",
+                "error": "Is file me video track nahi mila "
+                         "(sirf audio hai ya file kharab hai). "
+                         "MP4/MOV video upload karo."}
+    width = int(video.get("width") or video.get("coded_width") or 0)
+    height = int(video.get("height") or video.get("coded_height") or 0)
+    rotation = _rotation_of(video)
+    if rotation in (90, 270):  # iPhone MOV: stored landscape, shown portrait
+        width, height = height, width
+    return {"width": width, "height": height,
+            "duration": _duration_of(video, fmt),
+            "codec": video.get("codec_name"), "rotation": rotation,
+            "video_index": video.get("index"),
+            "audio_index": audio.get("index") if audio else None,
+            "has_audio": bool(audio), "source": "ffprobe",
+            "error": None if width and height else
+                     "Video track mila par uski size read nahi hui."}
+
+
+def _probe_from_ffmpeg_info(path, tool):
+    """Fallback: parse `ffmpeg -i` banner (works when ffprobe JSON fails
+    on some HEVC/Dolby-Vision MOV files)."""
+    out = subprocess.run([tool, "-hide_banner", "-analyzeduration", "100M",
+                          "-probesize", "100M", "-i", str(path)],
+                         capture_output=True, text=True, timeout=180)
+    text = (out.stderr or "") + (out.stdout or "")
+    dur = 0.0
+    m = re.search(r"Duration:\s*(\d+):(\d+):([\d.]+)", text)
+    if m:
+        dur = int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3))
+    width = height = 0
+    codec = None
+    video_index = audio_index = None
+    rotation = 0
+    for line in text.splitlines():
+        sm = re.search(r"Stream #0:(\d+).*?:\s*(Video|Audio):\s*([\w]+)",
+                       line)
+        if not sm:
+            rm = re.search(r"rotate\s*:\s*(-?\d+)", line)
+            if rm:
+                rotation = int(rm.group(1)) % 360
+            continue
+        idx, kind, name = int(sm.group(1)), sm.group(2), sm.group(3)
+        if kind == "Audio" and audio_index is None:
+            audio_index = idx
+        if kind == "Video" and not width:
+            dm = re.search(r"\b(\d{2,5})x(\d{2,5})\b", line)
+            if dm:
+                width, height = int(dm.group(1)), int(dm.group(2))
+                codec, video_index = name, idx
+    if rotation in (90, 270):
+        width, height = height, width
+    if not width:
+        raise RuntimeError(text.strip()[-300:] or "ffmpeg could not read it")
+    return {"width": width, "height": height, "duration": dur,
+            "codec": codec, "rotation": rotation,
+            "video_index": video_index, "audio_index": audio_index,
+            "has_audio": audio_index is not None, "source": "ffmpeg-info",
+            "error": None}
+
+
+def _probe_from_frame(path):
+    """Last resort: decode one frame with ffmpeg and measure it.
+    Aspect ratio is correct, which is all caption layout needs."""
+    with tempfile.TemporaryDirectory() as td:
+        out = Path(td) / "probe.jpg"
+        for t in (0.5, 0.0, 1.5, 3.0):
+            if _ffmpeg_frame(path, t, out, 360):
+                from PIL import Image
+                with Image.open(out) as img:
+                    width, height = img.size
+                return {"width": width, "height": height, "duration": 0.0,
+                        "codec": None, "rotation": 0, "video_index": None,
+                        "audio_index": None, "has_audio": None,
+                        "source": "frame", "error": None}
+    raise RuntimeError("ek bhi frame decode nahi hua")
+
+
+def probe_video(path):
+    """Robust probe for MOV/HEVC/large files. Returns a dict; on failure
+    width/height are 0 and 'error' explains exactly what to do."""
+    path = Path(path)
+    key = _probe_key(path)
+    if key in _probe_cache:
+        return dict(_probe_cache[key])
+    result = {"width": 0, "height": 0, "duration": 0.0, "codec": None,
+              "rotation": 0, "video_index": None, "audio_index": None,
+              "has_audio": None, "source": None, "error": None}
+    if not path.exists() or path.stat().st_size == 0:
+        result["error"] = ("Video file khali hai ya upload pura nahi hua. "
+                           "Dobara upload karo.")
+        _probe_cache[key] = result
+        return dict(result)
+    ffprobe_tool, ffmpeg_tool = find_tool("ffprobe"), find_tool("ffmpeg")
+    if not ffmpeg_tool and not ffprobe_tool:
+        result["error"] = FFMPEG_MISSING
+        return result  # do not cache: user may install ffmpeg and retry
+    errors = []
+    attempts = []
+    if ffprobe_tool:
+        attempts.append(lambda: _probe_from_json(path, ffprobe_tool))
+    if ffmpeg_tool:
+        attempts.append(lambda: _probe_from_ffmpeg_info(path, ffmpeg_tool))
+        attempts.append(lambda: _probe_from_frame(path))
+    for attempt in attempts:
+        try:
+            got = attempt()
+        except Exception as e:
+            errors.append(str(e)[-220:])
+            continue
+        if got.get("width") and got.get("height"):
+            _probe_cache[key] = got
+            return dict(got)
+        if got.get("error") and "video track nahi" in got["error"]:
+            _probe_cache[key] = got  # genuinely no video, no point retrying
+            return dict(got)
+        errors.append(got.get("error") or "size read nahi hui")
+    size_mb = path.stat().st_size / 1e6
+    result["error"] = (
+        f"Ye video read nahi ho raha ({path.name}, {size_mb:.1f} MB). "
+        "File kharab/adhoori ho sakti hai, ya codec support nahi hai. "
+        "Phone se dobara export karke MP4 (H.264) me upload karke dekho, "
+        "ya chhoti clip try karo. Detail: " +
+        (" | ".join(e for e in errors if e)[:300] or "unknown"))
+    return result
+
+
+def ffprobe(path):
+    info = probe_video(path)
+    return info["width"], info["height"], info["duration"]
+
+
+def _ffmpeg_frame(path, t, out, width=360):
+    """Extract one frame as JPEG via ffmpeg. Fast seek first, then
+    accurate seek, then thumbnail filter: HEVC MOV files with sparse
+    keyframes often fail the first and pass a later one."""
+    tool = find_tool("ffmpeg")
+    if not tool:
+        return False
+    info = _probe_cache.get(_probe_key(path)) or {}
+    vmap = (f"0:{info['video_index']}" if info.get("video_index") is not None
+            else "0:v:0")
+    vf = f"scale={width}:-2,format=yuvj420p"
+    attempts = [
+        [tool, "-y", "-v", "error", "-ss", f"{t:.2f}", "-i", str(path),
+         "-map", vmap, "-an", "-sn", "-dn", "-frames:v", "1",
+         "-vf", vf, "-q:v", "4", str(out)],
+        [tool, "-y", "-v", "error", "-i", str(path), "-ss", f"{t:.2f}",
+         "-map", vmap, "-an", "-sn", "-dn", "-frames:v", "1",
+         "-vf", vf, "-q:v", "4", str(out)],
+        [tool, "-y", "-v", "error", "-ss", f"{max(0.0, t - 2):.2f}",
+         "-i", str(path), "-t", "5", "-map", vmap, "-an", "-sn", "-dn",
+         "-vf", f"thumbnail=30,{vf}", "-frames:v", "1",
+         "-q:v", "4", str(out)],
+    ]
+    for cmd in attempts:
+        try:
+            r = subprocess.run(cmd, capture_output=True, timeout=180)
+        except Exception:
+            continue
+        if r.returncode == 0 and Path(out).exists() \
+                and Path(out).stat().st_size > 0:
+            try:
+                from PIL import Image
+                with Image.open(out) as img:
+                    img.verify()
+                return True
+            except Exception:
+                continue
+    return False
 
 
 def get_model(name):
@@ -267,19 +574,22 @@ def clean_style(raw):
 
 # ------------------------------------------------------- style learning
 def extract_frames(path, count, tmpdir, width=360):
-    """Evenly spaced frames across the video (skips first/last 5%)."""
-    _, _, dur = ffprobe(path)
+    """Evenly spaced frames across the video (skips first/last 5%).
+    Frames are converted with ffmpeg, so MOV/HEVC samples work even
+    though browsers/PIL cannot decode them directly."""
+    info = probe_video(path)
+    if info["error"] and not info["width"]:
+        raise RuntimeError(info["error"])
+    dur = info["duration"]
+    if dur > 0:
+        times = [dur * (0.05 + 0.9 * (i + 0.5) / count)
+                 for i in range(count)]
+    else:  # duration unknown (frame-probe fallback): probe early seconds
+        times = [0.5 + 1.5 * i for i in range(count)]
     frames = []
-    if dur <= 0:
-        return frames
-    for i in range(count):
-        t = dur * (0.05 + 0.9 * (i + 0.5) / count)
+    for i, t in enumerate(times):
         out = Path(tmpdir) / f"f{i:03d}.jpg"
-        r = subprocess.run(
-            ["ffmpeg", "-y", "-v", "error", "-ss", f"{t:.2f}", "-i", str(path),
-             "-frames:v", "1", "-vf", f"scale={width}:-2", "-q:v", "4",
-             str(out)], capture_output=True, timeout=120)
-        if r.returncode == 0 and out.exists():
+        if _ffmpeg_frame(path, t, out, width):
             frames.append(out)
     return frames
 
@@ -337,14 +647,22 @@ def detect_animation(path, y_pct):
     """Rough animation guess from a 2-second frame burst at the band."""
     import numpy as np
     from PIL import Image
-    _, _, dur = ffprobe(path)
+    info = probe_video(path)
+    dur = info["duration"]
     if dur < 2.5:
         return "pop"
+    vmap = (f"0:{info['video_index']}"
+            if info.get("video_index") is not None else "0:v:0")
     with tempfile.TemporaryDirectory() as td:
         start = max(0.0, dur / 2 - 1)
-        run(["ffmpeg", "-y", "-v", "error", "-ss", f"{start:.2f}",
-             "-i", str(path), "-t", "2", "-vf", "fps=6,scale=270:-2",
-             "-q:v", "5", str(Path(td) / "a%03d.jpg")], timeout=120)
+        try:
+            run(["ffmpeg", "-y", "-v", "error", "-ss", f"{start:.2f}",
+                 "-i", str(path), "-t", "2", "-map", vmap,
+                 "-an", "-sn", "-dn",
+                 "-vf", "fps=6,scale=270:-2,format=yuvj420p",
+                 "-q:v", "5", str(Path(td) / "a%03d.jpg")], timeout=180)
+        except Exception:
+            return "pop"  # animation is a guess; never fail the sample
         files = sorted(Path(td).glob("a*.jpg"))
         if len(files) < 6:
             return "pop"
@@ -429,18 +747,16 @@ def nearest_preset(style):
 
 def make_thumbnail(path):
     """Small middle-frame JPEG as data URL, for the reference gallery."""
-    _, _, dur = ffprobe(path)
-    if dur <= 0:
-        return None
+    info = probe_video(path)
+    dur = info["duration"]
+    times = [dur / 2] if dur > 0 else [1.0, 0.5, 2.5]
     with tempfile.TemporaryDirectory() as td:
         out = Path(td) / "thumb.jpg"
-        r = subprocess.run(
-            ["ffmpeg", "-y", "-v", "error", "-ss", f"{dur / 2:.2f}",
-             "-i", str(path), "-frames:v", "1", "-vf", "scale=270:-2",
-             "-q:v", "6", str(out)], capture_output=True, timeout=60)
-        if r.returncode == 0 and out.exists() and out.stat().st_size < 120000:
-            return ("data:image/jpeg;base64," +
-                    base64.b64encode(out.read_bytes()).decode())
+        for t in times:
+            if _ffmpeg_frame(path, t, out, 270) \
+                    and out.stat().st_size < 160000:
+                return ("data:image/jpeg;base64," +
+                        base64.b64encode(out.read_bytes()).decode())
     return None
 
 
@@ -677,14 +993,32 @@ def process_job(job_id):
     outdir.mkdir(parents=True, exist_ok=True)
     stem = Path(job["filename"]).stem or "video"
     try:
-        width, height, duration = ffprobe(src)
+        vinfo = probe_video(src)
+        width, height, duration = (vinfo["width"], vinfo["height"],
+                                   vinfo["duration"])
         if not width or not height:
-            raise RuntimeError("Could not read this video file.")
+            raise RuntimeError(vinfo["error"] or
+                               "Ye video read nahi ho raha. MP4 (H.264) "
+                               "me export karke dobara upload karo.")
+        if vinfo.get("has_audio") is False:
+            raise RuntimeError(
+                "Is video me audio/speech track nahi hai, isliye caption "
+                "nahi ban sakta. Awaaz wala video upload karo.")
         set_job(job_id, status="extracting audio", progress=3,
                 duration=duration, width=width, height=height)
         mono = outdir / "_mono16k.wav"
-        run(["ffmpeg", "-y", "-v", "error", "-i", str(src), "-vn",
-             "-ac", "1", "-ar", "16000", str(mono)])
+        amap = (["-map", f"0:{vinfo['audio_index']}"]
+                if vinfo.get("audio_index") is not None else ["-vn"])
+        try:
+            run(["ffmpeg", "-y", "-v", "error", "-i", str(src)] + amap +
+                ["-ac", "1", "-ar", "16000", str(mono)])
+        except RuntimeError as e:
+            if "ffmpeg/ffprobe nahi mila" in str(e):
+                raise
+            raise RuntimeError(
+                "Video ka audio read nahi hua. File kharab ho sakti hai "
+                "ya audio track nahi hai. MP4 (H.264 + AAC) me export "
+                f"karke try karo. Detail: {str(e)[-220:]}")
         chunk_dir = outdir / "_chunks"
         chunk_dir.mkdir(exist_ok=True)
         run(["ffmpeg", "-y", "-v", "error", "-i", str(mono), "-f", "segment",
@@ -751,9 +1085,19 @@ def process_job(job_id):
                 preview=" ".join(c["text"] for c in chunks)[:1500])
 
         out_mp4 = outdir / f"{stem}-captioned.mp4"
+        # Map the real video/audio streams explicitly: iPhone MOV files
+        # carry extra data/metadata streams that confuse default mapping.
+        # ffmpeg auto-rotates, and width/height above are display size,
+        # so ASS captions land correctly on portrait HEVC clips.
+        vmap = (f"0:{vinfo['video_index']}"
+                if vinfo.get("video_index") is not None else "0:v:0")
+        amap = (f"0:{vinfo['audio_index']}"
+                if vinfo.get("audio_index") is not None else "0:a:0?")
         # relative ass filename + cwd avoids filter-path escaping problems
         run(["ffmpeg", "-y", "-v", "error", "-i", str(src),
-             "-vf", f"ass={ass_path.name}",
+             "-map", vmap, "-map", amap,
+             "-vf", f"ass={ass_path.name},"
+                    "scale=trunc(iw/2)*2:trunc(ih/2)*2",
              "-c:v", "libx264", "-preset", "veryfast", "-crf", "19",
              "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k",
              "-movflags", "+faststart", str(out_mp4)],
@@ -792,7 +1136,10 @@ def index():
 
 @app.route("/api/health")
 def health():
-    return jsonify(ok=True, ffmpeg=bool(shutil.which("ffmpeg")),
+    ffmpeg_tool, ffprobe_tool = find_tool("ffmpeg"), find_tool("ffprobe")
+    return jsonify(ok=bool(ffmpeg_tool), ffmpeg=bool(ffmpeg_tool),
+                   ffprobe=bool(ffprobe_tool),
+                   error=None if ffmpeg_tool else FFMPEG_MISSING,
                    jobs=len(jobs), queued=len(queue), max_samples=MAX_SAMPLES)
 
 
@@ -818,23 +1165,28 @@ def samples():
         for i, f in enumerate(files):
             dest = Path(td) / f"{i}-{secure_filename(f.filename) or 'sample'}"
             f.save(dest)
+            note = None
             try:
                 style = analyze_sample(dest, frames_per)
-            except Exception:
-                style = None
+            except Exception as e:
+                style, note = None, str(e)[:400]
             full = full_style_from_learned(style)[0] if style else None
             if full:
                 full["name"] = f"Reference: {f.filename}"
             per_video.append({"filename": f.filename, "style": style,
                               "full_style": full,
                               "thumbnail": make_thumbnail(dest),
-                              "note": None if style else
-                              "No clear caption band detected in frames."})
+                              "note": note or (None if style else
+                              "Frames me saaf caption band nahi mila. "
+                              "Bade, saaf captions wala sample try karo.")})
     learned = learn_style(per_video)
     if not learned:
-        return jsonify(error="Caption style could not be detected from these "
-                             "samples. Try samples where captions are big "
-                             "and clearly visible, or pick a preset below.",
+        first_note = next((v["note"] for v in per_video if v.get("note")),
+                          None)
+        return jsonify(error=first_note or
+                       "Caption style could not be detected from these "
+                       "samples. Try samples where captions are big "
+                       "and clearly visible, or pick a preset below.",
                        per_video=per_video), 422
     return jsonify(**learned, per_video=per_video,
                    note="Estimated from frames (position, colour, size, "
@@ -1033,7 +1385,7 @@ h3.galhead{margin:4px 0 10px;font-size:16px}
 <p class="hint">Koi bhi reference style card pick karo, wo seedha tumhare video ke liye apply ho jayega. Sample videos diye hain to unke reference cards bhi yahan dikhenge. Neeche colour, size, animation badal bhi sakte ho.</p>
 <div id="applied"></div>
 <div id="sampleGalleryWrap" style="display:none"><h3 class="galhead">Tumhare reference videos</h3><div class="gallery" id="sampleGallery"></div></div>
-<h3 class="galhead">Raj Sir ke 12 reference styles</h3>
+<h3 class="galhead">Raj Sir ke 13 reference styles</h3>
 <div class="gallery" id="gallery"></div>
 <div class="grid">
 <label>Font<select id="f_font"></select></label>
